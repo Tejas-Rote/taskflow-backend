@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <changeSet id="004-create-schedules-table" author="taskflow">
+        <createTable tableName="schedules">
+            <column name="id" type="UUID">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="workflow_id" type="UUID">
+                <constraints nullable="false"/>
+            </column>
+            <column name="cron_expression" type="VARCHAR(255)"/>
+            <column name="timezone" type="VARCHAR(50)"/>
+            <column name="next_run_at" type="TIMESTAMP"/>
+            <column name="is_active" type="BOOLEAN" defaultValueBoolean="true">
+                <constraints nullable="false"/>
+            </column>
+            <column name="last_run_at" type="TIMESTAMP"/>
+            <column name="created_at" type="TIMESTAMP"/>
+        </createTable>
+
+        <addForeignKeyConstraint
+                baseTableName="schedules"
+                baseColumnNames="workflow_id"
+                constraintName="fk_schedules_workflow"
+                referencedTableName="workflows"
+                referencedColumnNames="id"
+                onDelete="CASCADE"/>
+
+        <addUniqueConstraint
+                tableName="schedules"
+                columnNames="workflow_id"
+                constraintName="uk_schedules_workflow"/>
+    </changeSet>
+
+</databaseChangeLog>

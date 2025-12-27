@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+    http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!-- Add retry fields to jobs table -->
+    <changeSet id="005-add-retry-fields-to-jobs" author="tejas">
+        <comment>Add retry fields to jobs table for Phase 2</comment>
+
+        <addColumn tableName="jobs">
+            <column name="next_retry_at" type="TIMESTAMP">
+                <constraints nullable="true"/>
+            </column>
+        </addColumn>
+
+        <addColumn tableName="jobs">
+            <column name="max_retries" type="INT" defaultValueNumeric="3">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+
+        <addColumn tableName="jobs">
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+
+        <!-- Add index for retry queries -->
+        <createIndex tableName="jobs" indexName="idx_jobs_status_next_retry_at">
+            <column name="status"/>
+            <column name="next_retry_at"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- Update schedules table -->
+    <changeSet id="005-update-schedules-table" author="tejas">
+        <comment>Add NOT NULL constraints and updated_at to schedules table</comment>
+
+        <addNotNullConstraint tableName="schedules"
+                              columnName="cron_expression"
+                              columnDataType="VARCHAR(100)"/>
+
+        <addNotNullConstraint tableName="schedules"
+                              columnName="timezone"
+                              columnDataType="VARCHAR(50)"/>
+
+        <addNotNullConstraint tableName="schedules"
+                              columnName="next_run_at"
+                              columnDataType="TIMESTAMP"/>
+
+        <addColumn tableName="schedules">
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+
+        <!-- Add index for scheduler queries -->
+        <createIndex tableName="schedules" indexName="idx_schedules_active_next_run">
+            <column name="is_active"/>
+            <column name="next_run_at"/>
+        </createIndex>
+    </changeSet>
+
+    <!-- NO ENUM CHANGESET NEEDED - status is VARCHAR(50) -->
+
+</databaseChangeLog>
