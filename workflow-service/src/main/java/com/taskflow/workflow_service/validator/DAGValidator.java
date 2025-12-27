@@ -26,12 +26,7 @@ public class DAGValidator {
             String taskId = entry.getKey();
             TaskDefinition task = entry.getValue();
 
-            // Check task type (Phase 1: only shell supported)
-//            if (!"shell".equalsIgnoreCase(task.getType())) {
-//                throw new IllegalArgumentException(
-//                        "Task '" + taskId + "' has unsupported type '" + task.getType() + "'. Only 'shell' is supported in Phase 1");
-//            }
-
+            // Check task type
             if (!"shell".equalsIgnoreCase(task.getType()) && !"sql".equalsIgnoreCase(task.getType())) {
                 throw new IllegalArgumentException(
                         "Task '" + taskId + "' has unsupported type '" + task.getType() +
@@ -39,9 +34,17 @@ public class DAGValidator {
                 );
             }
 
-            // Check command exists for shell tasks
-            if (task.getCommand() == null || task.getCommand().trim().isEmpty()) {
-                throw new IllegalArgumentException("Task '" + taskId + "' must have a command");
+            // UPDATED: Validate based on task type
+            if ("shell".equalsIgnoreCase(task.getType())) {
+                // Shell tasks require 'command'
+                if (task.getCommand() == null || task.getCommand().trim().isEmpty()) {
+                    throw new IllegalArgumentException("Task '" + taskId + "' must have a command");
+                }
+            } else if ("sql".equalsIgnoreCase(task.getType())) {
+                // SQL tasks require 'query'
+                if (task.getQuery() == null || task.getQuery().trim().isEmpty()) {
+                    throw new IllegalArgumentException("Task '" + taskId + "' must have a query");
+                }
             }
 
             // Validate dependencies exist
@@ -58,6 +61,7 @@ public class DAGValidator {
         // Check for cycles
         detectCycles(tasks);
     }
+
 
     /**
      * Computes topological sort order for task execution using Kahn's algorithm

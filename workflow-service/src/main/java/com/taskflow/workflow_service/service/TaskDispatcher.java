@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.taskflow.workflow_service.entity.TaskExecution;
 import com.taskflow.workflow_service.event.TaskDispatchEvent;
 import com.taskflow.workflow_service.model.TaskDefinition;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -15,7 +14,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class TaskDispatcher {
 
@@ -25,52 +23,59 @@ public class TaskDispatcher {
     @Value("${taskflow.kafka.topic.task-dispatch}")
     private String taskDispatchTopic;
 
-    public void dispatchTask(TaskExecution taskExecution, TaskDefinition taskDefinition) {
+    public TaskDispatcher(KafkaTemplate<String, String> kafkaTemplate, ObjectMapper objectMapper) {
+        this.kafkaTemplate = kafkaTemplate;
+        this.objectMapper = objectMapper;
+    }
+
+    public void dispatchTask(TaskExecution taskExecution, TaskDefinition taskDef) {
         try {
-            // Build event
+            // Build definition map with ALL fields
+            Map<String, Object> definition = new HashMap<>();
+
+            // Add command (for shell tasks)
+            if (taskDef.getCommand() != null) {
+                definition.put("command", taskDef.getCommand());
+            }
+
+            // Add query (for SQL tasks)
+            if (taskDef.getQuery() != null) {
+                definition.put("query", taskDef.getQuery());
+            }
+
+            // Add timeout
+            definition.put("timeoutSeconds", taskDef.getTimeoutSeconds());
+
+            // Add environment variables
+            if (taskDef.getEnv() != null && !taskDef.getEnv().isEmpty()) {
+                definition.put("env", taskDef.getEnv());
+            }
+
+            // Build dispatch event
             TaskDispatchEvent event = TaskDispatchEvent.builder()
                     .taskId(taskExecution.getId())
                     .jobId(taskExecution.getJob().getId())
                     .workflowId(taskExecution.getJob().getWorkflow().getId())
                     .taskName(taskExecution.getTaskId())
-                    .taskType(taskDefinition.getType())
-                    .definition(convertTaskDefinitionToMap(taskDefinition))
+                    .taskType(taskDef.getType())
+                    .definition(definition)
                     .attempt(taskExecution.getAttempt())
                     .maxRetries(taskExecution.getJob().getMaxRetries())
                     .timestamp(LocalDateTime.now())
                     .build();
 
-            // Serialize to JSON string
-            String message = objectMapper.writeValueAsString(event);
-
-            // Use workflowId as partition key
-            String partitionKey = taskExecution.getJob().getWorkflow().getId().toString();
+            // Serialize to JSON
+            String eventJson = objectMapper.writeValueAsString(event);
 
             // Send to Kafka
-            kafkaTemplate.send(taskDispatchTopic, partitionKey, message);
+            kafkaTemplate.send(taskDispatchTopic, taskExecution.getId().toString(), eventJson);
 
-            log.info("Dispatched task {} to Kafka topic: {}", taskExecution.getId(), taskDispatchTopic);
+            log.info("Dispatched task {} (type: {}) to Kafka topic: {}",
+                    taskExecution.getTaskId(), taskDef.getType(), taskDispatchTopic);
 
         } catch (Exception e) {
-            log.error("Failed to dispatch task {} to Kafka", taskExecution.getId(), e);
-            throw new RuntimeException("Failed to dispatch task to Kafka", e);
+            log.error("Failed to dispatch task {} to Kafka", taskExecution.getTaskId(), e);
+            throw new RuntimeException("Failed to dispatch task", e);
         }
-    }
-
-    private Map<String, Object> convertTaskDefinitionToMap(TaskDefinition taskDefinition) {
-        Map<String, Object> map = new HashMap<>();
-        map.put("type", taskDefinition.getType());
-        map.put("command", taskDefinition.getCommand());
-        map.put("timeoutSeconds", taskDefinition.getTimeoutSeconds());
-
-        if (taskDefinition.getEnv() != null && !taskDefinition.getEnv().isEmpty()) {
-            map.put("env", taskDefinition.getEnv());
-        }
-
-        if (taskDefinition.getDependsOn() != null && !taskDefinition.getDependsOn().isEmpty()) {
-            map.put("dependsOn", taskDefinition.getDependsOn());
-        }
-
-        return map;
     }
 }

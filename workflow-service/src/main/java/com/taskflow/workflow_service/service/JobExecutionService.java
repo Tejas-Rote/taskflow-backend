@@ -84,6 +84,71 @@ public class JobExecutionService {
 
     // ========== KAFKA MODE (Phase 3) ==========
 
+//    @Transactional
+//    public JobResponse triggerJobKafka(UUID workflowId) {
+//        Workflow workflow = workflowRepository.findById(workflowId)
+//                .orElseThrow(() -> new IllegalArgumentException("Workflow not found: " + workflowId));
+//
+//        if (!workflow.getEnabled()) {
+//            throw new IllegalArgumentException("Workflow is disabled: " + workflow.getName());
+//        }
+//
+//        log.info("Triggering job for workflow: {} (Kafka mode)", workflow.getName());
+//
+//        // Create job
+//        Job job = new Job();
+//        job.setWorkflow(workflow);
+//        job.setStatus(JobStatus.PENDING);
+//        job.setScheduledAt(LocalDateTime.now());
+//        job.setRetryCount(0);
+//        job = jobRepository.save(job);
+//
+//        // Parse workflow definition
+//        WorkflowDefinition definition = parseDefinition(workflow.getDefinition());
+//
+//        // Compute execution order
+//        List<String> executionOrder = dagValidator.topologicalSort(definition);
+//        log.info("Execution order for job {}: {}", job.getId(), executionOrder);
+//
+//        // Update job to RUNNING
+//        job.setStatus(JobStatus.RUNNING);
+//        job.setStartedAt(LocalDateTime.now());
+//        job = jobRepository.save(job);
+//
+//        List<TaskExecution> taskExecutions = new ArrayList<>();
+//
+//        // Create task executions and dispatch to Kafka
+//        for (String taskId : executionOrder) {
+//            TaskDefinition taskDef = definition.getTasks().get(taskId);
+//
+//            // Create task execution record
+//            TaskExecution taskExecution = new TaskExecution();
+//            taskExecution.setJob(job);
+//            taskExecution.setTaskId(taskId);
+//            taskExecution.setStatus(TaskStatus.PENDING);
+//            taskExecution.setAttempt(1);
+//            taskExecution.setCreatedAt(LocalDateTime.now());
+//            taskExecution = taskExecutionRepository.save(taskExecution);
+//
+//            log.info("Created task execution: {} for task: {}", taskExecution.getId(), taskId);
+//
+//            // Dispatch to Kafka
+//            taskDispatcher.dispatchTask(taskExecution, taskDef);
+//
+//            // Update status to RUNNING (dispatched)
+//            taskExecution.setStatus(TaskStatus.RUNNING);
+//            taskExecution.setStartedAt(LocalDateTime.now());
+//            taskExecution = taskExecutionRepository.save(taskExecution);
+//
+//            taskExecutions.add(taskExecution);
+//        }
+//
+//        log.info("Job {} dispatched all tasks to Kafka", job.getId());
+//
+//        // Return response immediately (non-blocking)
+//        return buildJobResponse(job, taskExecutions, workflow.getName());
+//    }
+
     @Transactional
     public JobResponse triggerJobKafka(UUID workflowId) {
         Workflow workflow = workflowRepository.findById(workflowId)
@@ -93,7 +158,7 @@ public class JobExecutionService {
             throw new IllegalArgumentException("Workflow is disabled: " + workflow.getName());
         }
 
-        log.info("Triggering job for workflow: {} (Kafka mode)", workflow.getName());
+        log.info("Triggering job for workflow: {} (Kafka mode with dependencies)", workflow.getName());
 
         // Create job
         Job job = new Job();
@@ -117,11 +182,8 @@ public class JobExecutionService {
 
         List<TaskExecution> taskExecutions = new ArrayList<>();
 
-        // Create task executions and dispatch to Kafka
+        // Create ALL task execution records first (but don't dispatch yet)
         for (String taskId : executionOrder) {
-            TaskDefinition taskDef = definition.getTasks().get(taskId);
-
-            // Create task execution record
             TaskExecution taskExecution = new TaskExecution();
             taskExecution.setJob(job);
             taskExecution.setTaskId(taskId);
@@ -129,24 +191,36 @@ public class JobExecutionService {
             taskExecution.setAttempt(1);
             taskExecution.setCreatedAt(LocalDateTime.now());
             taskExecution = taskExecutionRepository.save(taskExecution);
-
-            log.info("Created task execution: {} for task: {}", taskExecution.getId(), taskId);
-
-            // Dispatch to Kafka
-            taskDispatcher.dispatchTask(taskExecution, taskDef);
-
-            // Update status to RUNNING (dispatched)
-            taskExecution.setStatus(TaskStatus.RUNNING);
-            taskExecution.setStartedAt(LocalDateTime.now());
-            taskExecution = taskExecutionRepository.save(taskExecution);
-
             taskExecutions.add(taskExecution);
+            log.info("Created task execution: {} for task: {}", taskExecution.getId(), taskId);
         }
 
-        log.info("Job {} dispatched all tasks to Kafka", job.getId());
+        // NOW: Dispatch ONLY root tasks (tasks with no dependencies)
+        for (TaskExecution taskExecution : taskExecutions) {
+            String taskId = taskExecution.getTaskId();
+            TaskDefinition taskDef = definition.getTasks().get(taskId);
 
-        // Return response immediately (non-blocking)
+            if (hasNoDependencies(taskDef)) {
+                log.info("Dispatching ROOT task (no dependencies): {}", taskId);
+                taskDispatcher.dispatchTask(taskExecution, taskDef);
+
+                // Update status to RUNNING
+                taskExecution.setStatus(TaskStatus.RUNNING);
+                taskExecution.setStartedAt(LocalDateTime.now());
+                taskExecutionRepository.save(taskExecution);
+            } else {
+                log.info("Task {} has dependencies: {}. Keeping PENDING.",
+                        taskId, taskDef.getDependsOn());
+            }
+        }
+
+        log.info("Job {} dispatched root tasks to Kafka", job.getId());
+
         return buildJobResponse(job, taskExecutions, workflow.getName());
+    }
+
+    private boolean hasNoDependencies(TaskDefinition taskDef) {
+        return taskDef.getDependsOn() == null || taskDef.getDependsOn().isEmpty();
     }
 
     @Transactional

@@ -9,10 +9,12 @@ import java.util.Map;
 
 @Data
 public class TaskDefinition {
-    private String name;  // NEW: task name/id
+    private String name;
     private String type;
-    private String command;
+    private String command;  // For shell tasks
+    private String query;    // NEW: For SQL tasks
+    private String datasource; // NEW: For SQL tasks (optional, defaults to "default")
     private List<String> dependsOn = new ArrayList<>();
-    private Integer timeoutSeconds = 300; // Default 5 minutes
-    private Map<String, String> env = new HashMap<>(); // NEW: environment variables
+    private Integer timeoutSeconds = 300;
+    private Map<String, String> env = new HashMap<>();
 }
